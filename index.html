@@ -153,9 +153,6 @@ section { position: relative; z-index: 1; }
 .email-form button { background: var(--sky); color: var(--white); border: none; padding: 14px; border-radius: 4px; font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: 3px; cursor: pointer; transition: background 0.2s; }
 .email-form button:hover { background: #3a8fd4; }
 .form-note { font-size: 12px; color: var(--muted); text-align: center; }
-.form-success { display: none; text-align: center; padding: 20px; }
-.form-success .check { font-size: 48px; margin-bottom: 12px; }
-.form-success p { color: var(--foam); font-size: 16px; }
 
 /* ── FOOTER ── */
 footer { border-top: 1px solid var(--border); padding: 40px 48px; display: flex; justify-content: space-between; align-items: center; position: relative; z-index: 1; }
@@ -379,16 +376,14 @@ footer { border-top: 1px solid var(--border); padding: 40px 48px; display: flex;
   <div class="donate-card">
     <div class="section-label" style="margin-bottom:12px">Stay in the loop</div>
     <p style="font-size:15px;color:var(--muted);margin-bottom:24px;line-height:1.6">Get notified when new features ship — native app, hardware kit, and more. Be first to know when LineUp hits the Play Store.</p>
-    <div class="email-form" id="emailForm">
-      <input type="text" placeholder="Your name" id="emailName">
-      <input type="email" placeholder="Email address" id="emailAddr">
-      <button onclick="submitEmail()">Notify Me</button>
+    <form class="email-form" action="https://buttondown.com/api/emails/embed-subscribe/michals" method="post">
+      <input type="text" name="metadata__name" placeholder="Your name" autocomplete="name" aria-label="Your name">
+      <input type="email" name="email" placeholder="Email address" autocomplete="email" aria-label="Email address" required>
+      <input type="hidden" name="metadata__source" value="LineUp landing page">
+      <input type="hidden" name="embed" value="1">
+      <button type="submit">Notify Me</button>
       <p class="form-note">No spam. Unsubscribe anytime.</p>
-    </div>
-    <div class="form-success" id="formSuccess">
-      <div class="check">⛵</div>
-      <p>You're on the list. Fair winds!</p>
-    </div>
+    </form>
   </div>
 </div>
 </div>
@@ -453,43 +448,6 @@ function setAmount(amt, el) {
   document.getElementById('donateBtn').href = 'https://www.paypal.me/dmichals/' + amt;
 }
 
-function submitEmail() {
-  const name  = document.getElementById('emailName').value.trim();
-  const email = document.getElementById('emailAddr').value.trim();
-  if (!email || !email.includes('@')) { alert('Please enter a valid email'); return; }
-
-  const btn = document.querySelector('#emailForm button');
-  btn.textContent = 'Sending...';
-  btn.disabled = true;
-
-  fetch('https://api.buttondown.email/v1/subscribers', {
-    method: 'POST',
-    headers: {
-      'Authorization': 'Token 353d5ab0-0ca2-4b57-8ee0-5f98c18f3fff',
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ email_address: email, metadata: { name: name, source: 'LineUp landing page' } })
-  })
-  .then(res => {
-    if (res.ok || res.status === 201) {
-      document.getElementById('emailForm').style.display = 'none';
-      document.getElementById('formSuccess').style.display = 'block';
-    } else if (res.status === 400) {
-      btn.textContent = 'Notify Me';
-      btn.disabled = false;
-      alert('That email is already signed up!');
-    } else {
-      btn.textContent = 'Notify Me';
-      btn.disabled = false;
-      alert('Something went wrong. Please try again.');
-    }
-  })
-  .catch(() => {
-    btn.textContent = 'Notify Me';
-    btn.disabled = false;
-    alert('Connection error. Please try again.');
-  });
-}
 </script>
 </body>
 </html>
