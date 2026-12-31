@@ -206,7 +206,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
   <div class="pro-overlay hidden" id="proOverlay">
     <div class="pro-lock">⚓</div>
     <div class="pro-title"><span>Line</span>Up Pro</div>
-    <p class="pro-desc">Your free trial has ended. Unlock Pro to keep using GPS start line features.</p>
+    <p class="pro-desc">Your free trial has ended. Unlock Pro to keep using GPS start line features — the countdown timer, beeps, SOG and COG stay free forever.</p>
     <div class="pro-features">
       <div class="pro-feat">GPS start line geometry</div>
       <div class="pro-feat">Burn time calculator</div>
@@ -218,6 +218,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
     <div class="pro-price">One-time $14.99</div>
     <a href="https://www.paypal.me/dmichals/14.99" target="_blank" class="pro-btn" style="display:block;text-decoration:none;text-align:center;" onclick="showUnlockPanel()">Buy via PayPal →</a>
     <button class="pro-already" onclick="showUnlockPanel()">Already paid? Enter unlock code</button>
+    <button class="pro-already" onclick="hideProOverlay()">Continue with free timer →</button>
 
     <!-- UNLOCK PANEL — enter email + code -->
     <div class="unlock-panel" id="unlockPanel" style="display:none">
@@ -357,31 +358,51 @@ async function generateCode(email) {
   return 'LU-' + hex.slice(0,4).toUpperCase() + '-' + hex.slice(4,8).toUpperCase();
 }
 
-// Increment use count and check gate on each app open
+// === STATE START ===
+// Pure trial/state helpers (tested in tests/state.test.js).
+// A trial "use" is a start sequence synced while Pro features are in use
+// (line marked or wind set) — never a page load or refresh.
+function trialRemaining(uses,limit){return Math.max(0,limit-uses);}
+function shouldCountUse(isProUser,lineSet,windSet){return !isProUser&&(lineSet||windSet);}
+const STATE_MAX_AGE_MS=12*60*60*1000; // restore same-day race state only
+function stateIsFresh(savedAt,now){return savedAt>0&&(now-savedAt)<STATE_MAX_AGE_MS;}
+function restoredRunning(startMs,mode,now){
+  if(!startMs)return false;
+  const elapsed=(now-startMs)/1000;
+  return elapsed>=0&&elapsed<mode*60+1800; // sequence + 30 min grace
+}
+// === STATE END ===
+
+function trialUses(){return parseInt(localStorage.getItem(USES_KEY)||'0')||0;}
+
+// Show trial status on load. Does NOT consume a use.
 function checkTrial() {
   if (isPro()) return;
-  let uses = parseInt(localStorage.getItem(USES_KEY) || '0') + 1;
-  localStorage.setItem(USES_KEY, uses);
-
+  const uses=trialUses();
+  const banner=document.getElementById('trialBanner');
+  const txt=document.getElementById('trialTxt');
   if (uses >= TRIAL_LIMIT) {
-    // Lock — show pro overlay
-    document.getElementById('proOverlay').classList.remove('hidden');
+    banner.style.display='flex';banner.classList.add('urgent');
+    txt.textContent='Trial ended — free timer still works';
   } else if (uses >= WARN_AT) {
-    // Warn — show banner
-    const remaining = TRIAL_LIMIT - uses;
-    const banner    = document.getElementById('trialBanner');
-    const txt       = document.getElementById('trialTxt');
-    banner.style.display = 'flex';
-    txt.textContent = remaining + ' free use' + (remaining===1?'':'s') + ' remaining';
-    if (remaining <= 1) banner.classList.add('urgent');
+    const remaining=trialRemaining(uses,TRIAL_LIMIT);
+    banner.style.display='flex';
+    txt.textContent=remaining+' free start'+(remaining===1?'':'s')+' remaining';
+    if (remaining<=1)banner.classList.add('urgent');
   }
+}
+
+// Consume one trial use when a sequence starts with Pro features in use.
+function countTrialUse() {
+  if(!shouldCountUse(isPro(),lineReady(),S.twd!==null))return;
+  localStorage.setItem(USES_KEY,trialUses()+1);
+  checkTrial();
 }
 
 // Block pro features if not unlocked — call before using them
 function requirePro(action) {
   if (isPro()) { action(); return; }
-  const uses = parseInt(localStorage.getItem(USES_KEY) || '0');
-  if (uses >= TRIAL_LIMIT) {
+  if (trialUses() >= TRIAL_LIMIT) {
     showProOverlay();
   } else {
     action();
@@ -446,6 +467,43 @@ const S = {
   audioCtx:null, ticker:null,
 };
 const R = 3440.065;
+
+
+// ── Persisted race state ──────────────────────────────────
+const STATE_KEY='lineup_race_state';
+function saveState(){
+  try{
+    localStorage.setItem(STATE_KEY,JSON.stringify({
+      savedAt:Date.now(),mode:S.mode,running:S.running,startMs:S.startMs,
+      pinSet:S.pinSet,rcSet:S.rcSet,pinLat:S.pinLat,pinLon:S.pinLon,
+      rcLat:S.rcLat,rcLon:S.rcLon,twd:S.twd,twdSource:S.twdSource
+    }));
+  }catch(e){}
+}
+function restoreState(){
+  let st=null;
+  try{st=JSON.parse(localStorage.getItem(STATE_KEY)||'null');}catch(e){}
+  if(!st||!stateIsFresh(st.savedAt,Date.now())){
+    try{localStorage.removeItem(STATE_KEY);}catch(e){}
+    return;
+  }
+  S.mode=st.mode===3?3:5;
+  S.pinSet=!!st.pinSet;S.rcSet=!!st.rcSet;
+  S.pinLat=st.pinLat||0;S.pinLon=st.pinLon||0;S.rcLat=st.rcLat||0;S.rcLon=st.rcLon||0;
+  S.twd=(typeof st.twd==='number')?st.twd:null;S.twdSource=st.twdSource||'';
+  document.getElementById('modePill').textContent=S.mode+' MIN';
+  document.getElementById('modeBtn').textContent=S.mode+' Min';
+  if(S.pinSet){document.getElementById('pinMark').classList.add('set');
+    document.getElementById('pinDist').textContent='Set';}
+  if(S.rcSet){document.getElementById('rcMark').classList.add('set');
+    document.getElementById('rcDist').textContent='Set';}
+  if(st.running&&restoredRunning(st.startMs,S.mode,Date.now())){
+    S.running=true;S.startMs=st.startMs;S.lastBeepSec=-1;
+    document.getElementById('cdPanel').classList.add('running');
+    if(S.ticker)clearInterval(S.ticker);
+    S.ticker=setInterval(tick,1000);
+  }
+}
 
 function audio(){ if(!S.audioCtx) try{S.audioCtx=new(window.AudioContext||window.webkitAudioContext)();}catch(e){} return S.audioCtx; }
 function tone(freq,dur,vol=0.45){
@@ -692,7 +750,7 @@ function tick(){
 function doHeadToWind(){
   requirePro(()=>{
     if(!S.gpsReady){toast('No GPS fix');return;}
-    S.twd=S.cog;S.twdSource='headtowind';
+    S.twd=S.cog;S.twdSource='headtowind';saveState();
     beep('short');toast('TWD set '+Math.round(S.twd)+'° — wind from '+Math.round(S.twd)+'°');
     tick();
   });
@@ -701,20 +759,20 @@ function doManualWind(){
   requirePro(()=>{
     const v=parseInt(document.getElementById('windIn').value);
     if(isNaN(v)||v<0||v>359){toast('Enter 0 – 359°');return;}
-    S.twd=v;S.twdSource='manual';
+    S.twd=v;S.twdSource='manual';saveState();
     document.getElementById('windIn').value='';
     document.getElementById('windIn').blur();
     beep('short');toast('TWD set to '+v+'° manually');tick();
   });
 }
 function doClearWind(){
-  S.twd=null;S.twdSource='';
+  S.twd=null;S.twdSource='';saveState();
   toast('Wind cleared — using COG fallback');tick();
 }
 
 // ── Timer / marks ─────────────────────────────────────────
 function doSync(){
-  audio();S.startMs=Date.now();S.running=true;S.lastBeepSec=-1;
+  audio();countTrialUse();S.startMs=Date.now();S.running=true;S.lastBeepSec=-1;saveState();
   document.getElementById('cdPanel').classList.add('running');
   beep('short');toast('Synced — '+S.mode+':00');
   if(S.ticker)clearInterval(S.ticker);
@@ -724,7 +782,7 @@ function doResync(){
   if(!S.running){toast('Timer not running');return;}
   const el=Math.floor((Date.now()-S.startMs)/1000);
   const snap=(Math.floor(el/60)+1)*60;
-  S.startMs=Date.now()-snap*1000;S.lastBeepSec=-1;
+  S.startMs=Date.now()-snap*1000;S.lastBeepSec=-1;saveState();
   beep('short2');toast('Resynced → '+fmt(Math.max(0,S.mode*60-snap)));tick();
 }
 function doMode(){
@@ -733,12 +791,12 @@ function doMode(){
   document.getElementById('cdPanel').classList.remove('running');
   document.getElementById('modePill').textContent=S.mode+' MIN';
   document.getElementById('modeBtn').textContent=S.mode+' Min';
-  toast(S.mode+'-minute sequence');tick();
+  saveState();toast(S.mode+'-minute sequence');tick();
 }
 function doMarkPin(){
   requirePro(()=>{
     if(!S.gpsReady){toast('No GPS fix');return;}
-    S.pinLat=S.lat;S.pinLon=S.lon;S.pinSet=true;
+    S.pinLat=S.lat;S.pinLon=S.lon;S.pinSet=true;saveState();
     document.getElementById('pinMark').classList.add('set');
     document.getElementById('pinDist').textContent='...';
     beep('short');toast(S.rcSet?'PIN updated — Line ready':'PIN set — Sail to RC boat');
@@ -748,7 +806,7 @@ function doMarkPin(){
 function doMarkRC(){
   requirePro(()=>{
     if(!S.gpsReady){toast('No GPS fix');return;}
-    S.rcLat=S.lat;S.rcLon=S.lon;S.rcSet=true;
+    S.rcLat=S.lat;S.rcLon=S.lon;S.rcSet=true;saveState();
     document.getElementById('rcMark').classList.add('set');
     document.getElementById('rcDist').textContent='...';
     beep('short');toast(S.pinSet?'RC updated — Line ready':'RC set — Sail to PIN end');
@@ -759,13 +817,13 @@ function doClearLine(){
   S.pinSet=false;S.rcSet=false;S.distPin=0;S.distRC=0;S.distLine=0;S.distSeg=0;S.beyond='';S.burnTime=null;S.favored='';S.favorBias=0;
   document.getElementById('pinMark').classList.remove('set');document.getElementById('pinDist').textContent='Not set';
   document.getElementById('rcMark').classList.remove('set'); document.getElementById('rcDist').textContent='Not set';
-  beep('short2');toast('Line cleared');tick();
+  saveState();beep('short2');toast('Line cleared');tick();
 }
 
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200);}
 async function keepAwake(){try{if('wakeLock' in navigator)await navigator.wakeLock.request('screen');}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake();});
-keepAwake();startGPS();checkTrial();tick();
+keepAwake();restoreState();startGPS();checkTrial();tick();
 </script>
 </body>
 </html>
