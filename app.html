@@ -162,6 +162,8 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .wind-panel.collapsed .wp-top { margin-bottom: 0; }
 .wp-toggle { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--wind); background: none; border: none; cursor: pointer; font-weight: 600; padding: 4px 2px; }
 .use-count { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--muted); font-weight: 600; align-self: center; }
+.wp-left { display: flex; flex-direction: column; gap: 5px; }
+.wp-left .btn-wind { flex: 1; }
 </style>
 </head>
 <body>
@@ -214,7 +216,10 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
       <button type="button" class="wp-toggle" id="wpToggle" onclick="toggleWind()" aria-expanded="true">Hide</button>
     </div>
     <div class="wp-grid">
-      <button class="btn-wind" onclick="doHeadToWind()">Head to<br>Wind ↑</button>
+      <div class="wp-left">
+        <button class="btn-wind" onclick="doHeadToWind()">Head to<br>Wind ↑</button>
+        <button class="btn-wind" id="compassBtn" onclick="doCompassWind()">Point Phone<br>at Wind 🧭</button>
+      </div>
       <div class="wp-centre">
         <div class="wp-twd-big dim" id="wpTWD">---°</div>
         <div class="wp-twd-lbl">TWD</div>
@@ -562,7 +567,7 @@ function tick(){
   const wp=document.getElementById('windPanel'),wt=document.getElementById('wpTWD'),ws=document.getElementById('wpStatus');
   if(S.twd!==null){
     wt.textContent=Math.round(S.twd)+'°';wt.className='wp-twd-big';
-    ws.textContent=S.twdSource==='headtowind'?'Set via head-to-wind':'Set manually';
+    ws.textContent=S.twdSource==='headtowind'?'Set via head-to-wind':S.twdSource==='compass'?'Set via phone compass':'Set manually';
     wp.classList.add('active');
   }else{
     wt.textContent='---°';wt.className='wp-twd-big dim';
@@ -620,6 +625,52 @@ function renderWindCollapse(){
 }
 
 // ── Wind ──────────────────────────────────────────────────
+// === COMPASS START ===
+// Circular mean of compass headings (degrees), so 359 and 1 average to 0.
+function meanHeading(headings){
+  let x=0,y=0;
+  for(const h of headings){const r=h*Math.PI/180;x+=Math.cos(r);y+=Math.sin(r);}
+  if(x===0&&y===0)return null;
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+// === COMPASS END ===
+
+async function doCompassWind(){
+  const btn=document.getElementById('compassBtn');
+  if(typeof DeviceOrientationEvent==='undefined'){
+    toast('No compass on this device — set TWD manually');return;
+  }
+  // iOS requires a permission prompt from a user tap.
+  if(typeof DeviceOrientationEvent.requestPermission==='function'){
+    try{
+      const res=await DeviceOrientationEvent.requestPermission();
+      if(res!=='granted'){toast('Compass permission denied');return;}
+    }catch(e){toast('Compass unavailable');return;}
+  }
+  btn.disabled=true;
+  const orig=btn.innerHTML;
+  btn.innerHTML='Hold steady…';
+  const samples=[];
+  const onOrient=e=>{
+    let h=null;
+    if(typeof e.webkitCompassHeading==='number')h=e.webkitCompassHeading;      // iOS: magnetic heading
+    else if(e.absolute&&typeof e.alpha==='number')h=(360-e.alpha)%360;         // Android absolute
+    if(h!==null&&isFinite(h))samples.push(h);
+  };
+  window.addEventListener('deviceorientationabsolute',onOrient);
+  window.addEventListener('deviceorientation',onOrient);
+  setTimeout(()=>{
+    window.removeEventListener('deviceorientationabsolute',onOrient);
+    window.removeEventListener('deviceorientation',onOrient);
+    btn.disabled=false;btn.innerHTML=orig;
+    const mean=samples.length>=3?meanHeading(samples):null;
+    if(mean===null){toast('No compass reading — try again outdoors');return;}
+    S.twd=Math.round(mean)%360;S.twdSource='compass';S.windOpen=false;saveState();
+    toast('TWD set to '+S.twd+'° (phone compass)');
+    tick();
+  },1500);
+}
+
 function doHeadToWind(){
     if(!S.gpsReady){toast('No GPS fix');return;}
     if(!S.cogValid||S.sog<1){toast('Too slow for COG — sail head-to-wind at 1+ kt, or set TWD manually');return;}
