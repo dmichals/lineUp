@@ -441,8 +441,8 @@ const S = {
   pinSet:false, rcSet:false, pinLat:0, pinLon:0, rcLat:0, rcLon:0,
   lastBeepSec:-1, lat:0, lon:0, sog:0, cog:0, acc:999, gpsReady:false,
   twd:null, twdSource:'',
-  distPin:0, distRC:0, distLine:0, burnTime:0, favored:'', favorBias:0,
-  spdNeeded:0, spdDelta:0,
+  distPin:0, distRC:0, distLine:0, distSeg:0, alongLine:0, beyond:'', closing:0, burnTime:null, favored:'', favorBias:0,
+  spdNeeded:0, spdDelta:0, lastFixMs:0, cogValid:false, velE:0, velN:0, velInit:false,
   audioCtx:null, ticker:null,
 };
 const R = 3440.065;
@@ -476,8 +476,16 @@ function startGPS(){
   document.getElementById('gpsLabel').textContent='Searching';
   navigator.geolocation.watchPosition(p=>{
     S.lat=p.coords.latitude;S.lon=p.coords.longitude;S.acc=Math.round(p.coords.accuracy);
-    if(p.coords.speed!=null)S.sog=p.coords.speed*1.94384;
-    if(p.coords.heading!=null)S.cog=p.coords.heading;
+    S.lastFixMs=Date.now();
+    if(p.coords.speed!=null&&p.coords.heading!=null&&!isNaN(p.coords.heading)){
+      const spd=p.coords.speed*1.94384, hdg=p.coords.heading*Math.PI/180;
+      const vE=spd*Math.sin(hdg), vN=spd*Math.cos(hdg);
+      if(!S.velInit){S.velE=vE;S.velN=vN;S.velInit=true;}
+      else{S.velE+=0.4*(vE-S.velE);S.velN+=0.4*(vN-S.velN);}
+      S.sog=Math.hypot(S.velE,S.velN);
+      S.cog=(Math.atan2(S.velE,S.velN)*180/Math.PI+360)%360;
+      S.cogValid=S.sog>0.1;
+    }else{S.sog=0;S.cogValid=false;S.velInit=false;S.velE=0;S.velN=0;}
     S.gpsReady=true;
     document.getElementById('gpsDot').className='gps-dot locked';
     document.getElementById('gpsLabel').textContent='±'+S.acc+'m';
@@ -501,55 +509,85 @@ function bearing(a,b,c,d){
   const y=Math.cos(a*Math.PI/180)*Math.sin(c*Math.PI/180)-Math.sin(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.cos(dl);
   return(Math.atan2(x,y)*180/Math.PI+360)%360;
 }
-function crossTrack(pLa,pLo,aLa,aLo,bLa,bLo){
-  const d=haversine(aLa,aLo,pLa,pLo)/R;
-  const bAB=bearing(aLa,aLo,bLa,bLo)*Math.PI/180;
-  const bAP=bearing(aLa,aLo,pLa,pLo)*Math.PI/180;
-  return Math.abs(Math.asin(Math.sin(d)*Math.sin(bAP-bAB))*R);
+// === GEOMETRY START ===
+// Pure start-line geometry, in a local tangent plane (nautical miles).
+// Wind direction is where the wind comes FROM, in degrees.
+// signedDist > 0: boat is on the pre-start (downwind) side of the line.
+// signedDist < 0: boat is on the course side (over early / OCS before the gun).
+function projectNm(lat,lon,refLat,refLon){
+  return {
+    x:(lon-refLon)*60*Math.cos(refLat*Math.PI/180),
+    y:(lat-refLat)*60
+  };
 }
-
-// ── Favored end with true wind ─────────────────────────────
-// Wind comes FROM twd (e.g. twd=045 means NE wind blowing toward SW)
-// The line goes from PIN to RC at bearing lb
-// Each end has a bearing from the line midpoint
-// The end whose bearing is closest to twd (directly upwind) is more upwind = favored
-// favorBias = degrees advantage of favored end over the other
-function calcFavored(lb){
-  const wind = S.twd !== null ? S.twd : S.cog;
-  // Angle each end makes relative to the wind
-  // We compare: bearing of PIN end vs bearing of RC end vs wind direction
-  // PIN end is in direction lb from the line, RC is lb+180
-  const pinAngle = Math.abs(((lb       - wind + 540) % 360) - 180);
-  const rcAngle  = Math.abs(((lb + 180 - wind + 540) % 360) - 180);
-  // Smaller angle = closer to directly upwind = favored
-  if(pinAngle < rcAngle){
-    S.favored='PIN'; S.favorBias=Math.round(rcAngle-pinAngle);
-  } else {
-    S.favored='RC';  S.favorBias=Math.round(pinAngle-rcAngle);
-  }
+function norm180(deg){return ((deg+540)%360)-180;}
+function lineGeometry(boat,pin,rc,windFrom){
+  const b=projectNm(boat.lat,boat.lon,pin.lat,pin.lon);
+  const r=projectNm(rc.lat,rc.lon,pin.lat,pin.lon);
+  const len=Math.hypot(r.x,r.y);
+  if(len<1e-9)return null;
+  const u={x:r.x/len,y:r.y/len};              // PIN -> RC unit vector
+  const wRad=windFrom*Math.PI/180;
+  const w={x:Math.sin(wRad),y:Math.cos(wRad)}; // toward where wind comes from (upwind)
+  // Pre-start normal: perpendicular to the line, pointing downwind.
+  let n={x:-u.y,y:u.x};
+  if(n.x*w.x+n.y*w.y>0)n={x:-n.x,y:-n.y};
+  const signedDist=b.x*n.x+b.y*n.y;
+  const along=b.x*u.x+b.y*u.y;                 // 0 at PIN, len at RC
+  const clamped=Math.max(0,Math.min(len,along));
+  const closest={x:u.x*clamped,y:u.y*clamped};
+  const toLine={x:closest.x-b.x,y:closest.y-b.y};
+  const distSeg=Math.hypot(toLine.x,toLine.y);
+  // Favored end: the end farther upwind. Bias: degrees the line is off square
+  // (a square line bears windFrom+90 from PIN to RC, or the reciprocal).
+  const pinUp=-(r.x/2)*w.x-(r.y/2)*w.y;        // PIN relative to midpoint
+  const rcUp=(r.x/2)*w.x+(r.y/2)*w.y;          // RC relative to midpoint
+  const lineBearing=(Math.atan2(r.x,r.y)*180/Math.PI+360)%360;
+  const bias=Math.abs(norm180(lineBearing-(windFrom+90)));
+  const favored=bias<0.5?'':(rcUp>pinUp?'RC':'PIN');
+  return {signedDist,distSeg,along,lineLen:len,
+    beyond:along<0?'PIN':(along>len?'RC':''),
+    toLineUnit:distSeg>1e-9?{x:toLine.x/distSeg,y:toLine.y/distSeg}:{x:0,y:0},
+    favored,favorBias:Math.round(bias)};
 }
+// Closing speed toward the closest point of the segment, in knots.
+// Positive: approaching the line. Negative: sailing away from it.
+function closingSpeed(velE,velN,geom){
+  return velE*geom.toLineUnit.x+velN*geom.toLineUnit.y;
+}
+// === GEOMETRY END ===
 
 function calcLine(){
   if(!lineReady()||!S.gpsReady)return;
+  if(Date.now()-S.lastFixMs>10000){ // stale GPS: never freeze old burn/target
+    S.burnTime=null;S.spdNeeded=0;S.spdDelta=0;S.closing=0;return;
+  }
   S.distPin  = haversine(S.lat,S.lon,S.pinLat,S.pinLon);
   S.distRC   = haversine(S.lat,S.lon,S.rcLat, S.rcLon);
-  S.distLine = crossTrack(S.lat,S.lon,S.pinLat,S.pinLon,S.rcLat,S.rcLon);
-  if(S.sog>0.3) S.burnTime=rem()-(S.distLine/S.sog)*3600;
-  calcFavored(bearing(S.pinLat,S.pinLon,S.rcLat,S.rcLon));
-
-  // Speed to line: knots needed to reach the line exactly at the gun
-  // Formula: distToLine (nm) / timeRemaining (hours) = speed (knots)
-  // At r=0 we keep the last calculated value rather than dividing by zero
+  const wind = S.twd !== null ? S.twd : S.cog;
+  const g=lineGeometry({lat:S.lat,lon:S.lon},{lat:S.pinLat,lon:S.pinLon},
+                       {lat:S.rcLat,lon:S.rcLon},wind);
+  if(!g)return;
+  S.distLine=g.signedDist;
+  S.distSeg=g.distSeg;
+  S.alongLine=g.along;
+  S.beyond=g.beyond;
+  S.favored=g.favored;
+  S.favorBias=g.favorBias;
+  S.closing=S.cogValid?closingSpeed(S.velE,S.velN,g):0;
   const r=rem();
-  if(r>2 && S.distLine>0.001){
-    S.spdNeeded = S.distLine / (r / 3600);  // knots
-    S.spdDelta  = S.sog - S.spdNeeded;      // positive = too fast, negative = too slow
-  } else if(r<=2){
-    // Inside last 2 seconds — hold the last value, avoid divide-by-zero
-    // spdNeeded and spdDelta stay at their last values
-  } else {
-    S.spdNeeded = 0;
-    S.spdDelta  = 0;
+  // Burn: time to spare if we head for the line now at current closing speed.
+  S.burnTime=(S.cogValid&&S.closing>0.3)
+    ? r-(S.distSeg/S.closing)*3600
+    : null;
+  // Target: closing speed needed to reach the line exactly at the gun.
+  if(r>2){
+    S.spdNeeded=S.distSeg/(r/3600);
+    S.spdDelta=S.closing-S.spdNeeded; // positive = closing too fast
+  }else if(r<=2){
+    // Inside last 2 seconds — hold last values, avoid divide-by-zero.
+  }else{
+    S.spdNeeded=0;S.spdDelta=0;
   }
 }
 
@@ -576,7 +614,9 @@ function tick(){
   for(let i=0;i<4;i++){const d=document.getElementById('sd'+i);d.className='sdot'+(i<f?(r===0?' gun':' on'):'');}
   const bv=document.getElementById('dBurn');
   if(lineReady()&&S.gpsReady){
-    if(S.burnTime>0){
+    if(S.burnTime===null){
+      bv.textContent='----';bv.className='val dim';
+    } else if(S.burnTime>0){
       bv.textContent=fmt(S.burnTime);bv.className='val';
     } else if(S.running){
       const over=Math.round(-S.burnTime);
@@ -596,7 +636,7 @@ function tick(){
   // Speed to line cell — target speed + delta
   // Show whenever line is set and GPS ready, even at r=0
   const sm=document.getElementById('dSpdMain'), sd=document.getElementById('dSpdDelta');
-  if(lineReady()&&S.gpsReady&&S.distLine>0.001){
+  if(lineReady()&&S.gpsReady&&S.distSeg>0.001){
     // At r=0 keep showing last calculated speed rather than going blank
     const spd = S.spdNeeded > 0 ? S.spdNeeded : S.sog;
     sm.textContent=spd.toFixed(1)+'kt';
@@ -633,7 +673,9 @@ function tick(){
     nl.classList.add('show');
     document.getElementById('nlPin').textContent =S.distPin.toFixed(2)+'nm';
     document.getElementById('nlRC').textContent  =S.distRC.toFixed(2)+'nm';
-    document.getElementById('nlLine').textContent=S.distLine.toFixed(3)+'nm';
+    document.getElementById('nlLine').textContent=
+      (S.distLine>=0?'+':'')+S.distLine.toFixed(3)+'nm'+
+      (S.distLine<0&&r>0?' OCS':S.beyond?' past '+S.beyond:'');
     const nf=document.getElementById('nlFav');
     nf.textContent=S.favored||'--';
     nf.className='nl-val'+(S.favored==='PIN'?' pin':S.favored==='RC'?' rc':'');
@@ -714,7 +756,7 @@ function doMarkRC(){
   });
 }
 function doClearLine(){
-  S.pinSet=false;S.rcSet=false;S.distPin=0;S.distRC=0;S.distLine=0;S.burnTime=0;S.favored='';S.favorBias=0;
+  S.pinSet=false;S.rcSet=false;S.distPin=0;S.distRC=0;S.distLine=0;S.distSeg=0;S.beyond='';S.burnTime=null;S.favored='';S.favorBias=0;
   document.getElementById('pinMark').classList.remove('set');document.getElementById('pinDist').textContent='Not set';
   document.getElementById('rcMark').classList.remove('set'); document.getElementById('rcDist').textContent='Not set';
   beep('short2');toast('Line cleared');tick();
