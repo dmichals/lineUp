@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LineUp — How to Use</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -278,7 +281,7 @@ footer{border-top:1px solid var(--border);padding:32px 48px;display:flex;justify
     <div class="faq-item"><div class="faq-q">How do I unlock LineUp Pro after the trial?</div><div class="faq-a">When the trial ends, tap Unlock LineUp Pro in the app. Tap Buy via PayPal and complete the $14.99 one-time payment. Then contact the developer (reply to your PayPal receipt or use the Feedback button) with your email address and you'll receive an unlock code. Enter your email and the code in the app to unlock permanently.</div></div>
     <div class="faq-item"><div class="faq-q">Does the unlock work on multiple devices?</div><div class="faq-a">The unlock is tied to your email address. One purchase unlocks one device at a time — enter your email and code on any device you want to unlock. If you get a new phone or tablet just enter the same email and code again.</div></div>
     <div class="faq-item"><div class="faq-q">What stays free after the trial?</div><div class="faq-a">The countdown timer, SYNC, RESYNC, the full beep schedule, SOG, COG display, and the 5 and 3 minute sequences are all free forever. The Pro features that require a purchase are GPS start line geometry, burn time, target speed to line, true wind direction, favored end, and the near-line panel.</div></div>
-    <div class="faq-item"><div class="faq-q">Can I use this without internet connection?</div><div class="faq-a">Yes — once loaded the app works completely offline. GPS does not require internet. If you are in an area with no signal, load the app before leaving the dock.</div></div>
+    <div class="faq-item"><div class="faq-q">Can I use this without internet connection?</div><div class="faq-a">Yes — after one online visit the app is cached on your device and reloads fully offline, including from the home-screen icon. GPS does not require internet. Only the Feedback form, PayPal, and the mailing-list signup need a connection.</div></div>
     <div class="faq-item"><div class="faq-q">Why is my GPS accuracy showing 50m or more?</div><div class="faq-a">Accuracy depends on sky view and device hardware. Ensure you are on open deck with no obstructions above. Accuracy typically improves over 1–2 minutes as more satellites are acquired. Some budget tablets have weaker GPS receivers than phones.</div></div>
     <div class="faq-item"><div class="faq-q">What is TWD and why does it matter?</div><div class="faq-a">TWD stands for True Wind Direction — the compass bearing the wind is blowing from. Setting it accurately is what makes the favored end calculation reliable. Without TWD set, LineUp uses your course over ground as a fallback, which works when you are sailing upwind but can be inaccurate reaching or running. Use Head to Wind for the most accurate reading.</div></div>
     <div class="faq-item"><div class="faq-q">What does the Target speed mean?</div><div class="faq-a">Target is the exact speed in knots you need to sail right now to reach the start line at the moment of the gun — not too early, not too late. It is calculated from your current perpendicular distance to the line divided by the time remaining. The delta below it (ease / trim / on target) tells you how your current SOG compares. Aim to keep the delta green "on target" in the final minute.</div></div>
@@ -301,5 +304,6 @@ footer{border-top:1px solid var(--border);padding:32px 48px;display:flex;justify
   </div>
 </footer>
 
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>

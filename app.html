@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#061020">
 <title>LineUp — Race Start Timer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Share+Tech+Mono&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -464,7 +467,7 @@ const S = {
   twd:null, twdSource:'',
   distPin:0, distRC:0, distLine:0, distSeg:0, alongLine:0, beyond:'', closing:0, burnTime:null, favored:'', favorBias:0,
   spdNeeded:0, spdDelta:0, lastFixMs:0, cogValid:false, velE:0, velN:0, velInit:false,
-  audioCtx:null, ticker:null,
+  audioCtx:null, ticker:null, fixes:[],
 };
 const R = 3440.065;
 
@@ -534,6 +537,8 @@ function startGPS(){
   document.getElementById('gpsLabel').textContent='Searching';
   navigator.geolocation.watchPosition(p=>{
     S.lat=p.coords.latitude;S.lon=p.coords.longitude;S.acc=Math.round(p.coords.accuracy);
+    S.fixes.push({lat:S.lat,lon:S.lon,acc:Math.max(1,p.coords.accuracy),t:Date.now()});
+    if(S.fixes.length>5)S.fixes.shift();
     S.lastFixMs=Date.now();
     if(p.coords.speed!=null&&p.coords.heading!=null&&!isNaN(p.coords.heading)){
       const spd=p.coords.speed*1.94384, hdg=p.coords.heading*Math.PI/180;
@@ -548,7 +553,10 @@ function startGPS(){
     document.getElementById('gpsDot').className='gps-dot locked';
     document.getElementById('gpsLabel').textContent='±'+S.acc+'m';
     if(lineReady())calcLine();
-  },()=>{S.gpsReady=false;document.getElementById('gpsDot').className='gps-dot searching';document.getElementById('gpsLabel').textContent='No GPS';},
+  },err=>{S.gpsReady=false;document.getElementById('gpsDot').className='gps-dot searching';
+    document.getElementById('gpsLabel').textContent=
+      err.code===1?'GPS denied':err.code===3?'GPS timeout':'GPS unavailable';
+    if(err.code===1)toast('Location permission denied — enable it in browser settings');},
   {enableHighAccuracy:true,timeout:15000,maximumAge:1000});
 }
 
@@ -746,10 +754,31 @@ function tick(){
   if(S.rcSet &&S.gpsReady)document.getElementById('rcDist').textContent =S.distRC.toFixed(2)+'nm';
 }
 
+
+// === GPSFIX START ===
+// Pure fix-averaging helpers (tested in tests/gpsfix.test.js).
+// Accuracy-weighted average of recent fixes; reported accuracy improves
+// with the square root of the number of independent fixes.
+function averageFixes(fixes){
+  if(!fixes||!fixes.length)return null;
+  let wSum=0,lat=0,lon=0;
+  for(const f of fixes){const w=1/(f.acc*f.acc);wSum+=w;lat+=f.lat*w;lon+=f.lon*w;}
+  const best=Math.min(...fixes.map(f=>f.acc));
+  return {lat:lat/wSum,lon:lon/wSum,acc:Math.max(1,Math.round(best/Math.sqrt(fixes.length))),n:fixes.length};
+}
+function markQuality(acc){return acc<=10?'good':acc<=20?'fair':'poor';}
+// === GPSFIX END ===
+
+function averagedMark(){
+  const recent=S.fixes.filter(f=>Date.now()-f.t<10000);
+  return averageFixes(recent.length?recent:[{lat:S.lat,lon:S.lon,acc:Math.max(1,S.acc)}]);
+}
+
 // ── Wind ──────────────────────────────────────────────────
 function doHeadToWind(){
   requirePro(()=>{
     if(!S.gpsReady){toast('No GPS fix');return;}
+    if(!S.cogValid||S.sog<1){toast('Too slow for COG — sail head-to-wind at 1+ kt, or set TWD manually');return;}
     S.twd=S.cog;S.twdSource='headtowind';saveState();
     beep('short');toast('TWD set '+Math.round(S.twd)+'° — wind from '+Math.round(S.twd)+'°');
     tick();
@@ -796,20 +825,24 @@ function doMode(){
 function doMarkPin(){
   requirePro(()=>{
     if(!S.gpsReady){toast('No GPS fix');return;}
-    S.pinLat=S.lat;S.pinLon=S.lon;S.pinSet=true;saveState();
+    const m=averagedMark();
+    if(markQuality(m.acc)==='poor'&&!confirm('GPS accuracy is only ±'+m.acc+'m. Mark PIN anyway?'))return;
+    S.pinLat=m.lat;S.pinLon=m.lon;S.pinSet=true;S.pinAcc=m.acc;saveState();
     document.getElementById('pinMark').classList.add('set');
     document.getElementById('pinDist').textContent='...';
-    beep('short');toast(S.rcSet?'PIN updated — Line ready':'PIN set — Sail to RC boat');
+    beep('short');toast((S.rcSet?'PIN updated — Line ready':'PIN set — Sail to RC boat')+' (±'+m.acc+'m, '+m.n+' fixes)');
     calcLine();tick();
   });
 }
 function doMarkRC(){
   requirePro(()=>{
     if(!S.gpsReady){toast('No GPS fix');return;}
-    S.rcLat=S.lat;S.rcLon=S.lon;S.rcSet=true;saveState();
+    const m=averagedMark();
+    if(markQuality(m.acc)==='poor'&&!confirm('GPS accuracy is only ±'+m.acc+'m. Mark RC anyway?'))return;
+    S.rcLat=m.lat;S.rcLon=m.lon;S.rcSet=true;S.rcAcc=m.acc;saveState();
     document.getElementById('rcMark').classList.add('set');
     document.getElementById('rcDist').textContent='...';
-    beep('short');toast(S.pinSet?'RC updated — Line ready':'RC set — Sail to PIN end');
+    beep('short');toast((S.pinSet?'RC updated — Line ready':'RC set — Sail to PIN end')+' (±'+m.acc+'m, '+m.n+' fixes)');
     calcLine();tick();
   });
 }
@@ -825,5 +858,6 @@ async function keepAwake(){try{if('wakeLock' in navigator)await navigator.wakeLo
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake();});
 keepAwake();restoreState();startGPS();checkTrial();tick();
 </script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>

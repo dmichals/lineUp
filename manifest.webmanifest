@@ -1,0 +1,14 @@
+{
+  "name": "LineUp — Race Start Timer",
+  "short_name": "LineUp",
+  "description": "GPS sailboat race start timer with start-line geometry, burn time, and favored end.",
+  "start_url": "app.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f0f2f0",
+  "theme_color": "#061020",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
