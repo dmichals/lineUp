@@ -296,11 +296,19 @@ function restoredRunning(startMs,mode,now){
   const elapsed=(now-startMs)/1000;
   return elapsed>=0&&elapsed<mode*60+1800; // sequence + 30 min grace
 }
+// Rolling starts: advance a sequence start time past completed
+// sections. Returns how many sections completed and the new start.
+function rollSections(startMs,mode,now){
+  const dur=mode*60*1000;
+  if(!startMs||now-startMs<dur)return {rolls:0,startMs};
+  const rolls=Math.floor((now-startMs)/dur);
+  return {rolls,startMs:startMs+rolls*dur};
+}
 // === STATE END ===
 
 // ── MAIN APP STATE ────────────────────────────────────────
 const S = {
-  running:false, startMs:0, mode:5,
+  running:false, startMs:0, mode:5, section:1,
   pinSet:false, rcSet:false, pinLat:0, pinLon:0, rcLat:0, rcLon:0,
   lastBeepSec:-1, lat:0, lon:0, sog:0, cog:0, acc:999, gpsReady:false,
   twd:null, twdSource:'',
@@ -316,7 +324,7 @@ const STATE_KEY='lineup_race_state';
 function saveState(){
   try{
     localStorage.setItem(STATE_KEY,JSON.stringify({
-      savedAt:Date.now(),mode:S.mode,running:S.running,startMs:S.startMs,
+      savedAt:Date.now(),mode:S.mode,running:S.running,startMs:S.startMs,section:S.section,
       pinSet:S.pinSet,rcSet:S.rcSet,pinLat:S.pinLat,pinLon:S.pinLon,
       rcLat:S.rcLat,rcLon:S.rcLon,pinAcc:S.pinAcc||null,rcAcc:S.rcAcc||null,twd:S.twd,twdSource:S.twdSource
     }));
@@ -329,7 +337,7 @@ function restoreState(){
     try{localStorage.removeItem(STATE_KEY);}catch(e){}
     return;
   }
-  S.mode=st.mode===3?3:5;
+  S.mode=st.mode===3?3:5;S.section=st.section||1;
   S.pinSet=!!st.pinSet;S.rcSet=!!st.rcSet;
   S.pinLat=st.pinLat||0;S.pinLon=st.pinLon||0;S.rcLat=st.rcLat||0;S.rcLon=st.rcLon||0;S.pinAcc=st.pinAcc||null;S.rcAcc=st.rcAcc||null;
   S.twd=(typeof st.twd==='number')?st.twd:null;S.windOpen=S.twd===null;S.twdSource=st.twdSource||'';
@@ -340,7 +348,9 @@ function restoreState(){
   if(S.rcSet){document.getElementById('rcMark').classList.add('set');
     document.getElementById('rcDist').textContent='✓ Set'+(S.rcAcc?' ±'+S.rcAcc+'m':'');}
   if(st.running&&restoredRunning(st.startMs,S.mode,Date.now())){
-    S.running=true;S.startMs=st.startMs;S.lastBeepSec=-1;
+    const rolled=rollSections(st.startMs,S.mode,Date.now());
+    S.section+=rolled.rolls;
+    S.running=true;S.startMs=rolled.startMs;S.lastBeepSec=-1;
     document.getElementById('cdPanel').classList.add('running');
     if(S.ticker)clearInterval(S.ticker);
     S.ticker=setInterval(tick,1000);
@@ -503,6 +513,14 @@ function checkBeeps(r){
 }
 
 function tick(){
+  if(S.running){
+    const rolled=rollSections(S.startMs,S.mode,Date.now());
+    if(rolled.rolls>0){
+      S.startMs=rolled.startMs;S.section+=rolled.rolls;S.lastBeepSec=-1;
+      countUse();saveState();beep('gun');
+      toast('Section '+S.section+' — '+S.mode+':00');
+    }
+  }
   const r=rem();
   if(S.gpsReady&&lineReady())calcLine();
   if(S.running)checkBeeps(r);
@@ -511,8 +529,8 @@ function tick(){
   ct.textContent=fmt(r);
   ct.className='cd-time'+(r===0?' go':r<=5?' urgent':r<=30?' warn':'');
   document.getElementById('cdLabel').textContent  =!S.running?'Ready':r===0?'Racing':'Running';
-  document.getElementById('cdStatus').textContent =!S.running?'Tap sync at the gun':S.mode+'-min sequence';
-  document.getElementById('raceTag').textContent  =S.running?'[RACING]':'[READY]';
+  document.getElementById('cdStatus').textContent =!S.running?'Tap sync at the gun':'Section '+S.section+' · '+S.mode+'-min sequence';
+  document.getElementById('raceTag').textContent  =S.running?'[SECTION '+S.section+']':'[READY]';
 
   const tot=S.mode*60,el=tot-r;let f=0;
   if(el>=0)f=1;if(el>=60)f=2;if(el>=(S.mode-1)*60)f=3;if(r===0)f=4;
@@ -707,7 +725,7 @@ function countUse(){
 
 // ── Timer / marks ─────────────────────────────────────────
 function doSync(){
-  audio();countUse();S.startMs=Date.now();S.running=true;S.lastBeepSec=-1;saveState();
+  audio();countUse();S.section=1;S.startMs=Date.now();S.running=true;S.lastBeepSec=-1;saveState();
   document.getElementById('cdPanel').classList.add('running');
   beep('short');toast('Synced — '+S.mode+':00');
   if(S.ticker)clearInterval(S.ticker);
@@ -721,7 +739,7 @@ function doResync(){
   beep('short2');toast('Resynced → '+fmt(Math.max(0,S.mode*60-snap)));tick();
 }
 function doMode(){
-  S.mode=S.mode===5?3:5;S.running=false;S.startMs=0;S.lastBeepSec=-1;
+  S.mode=S.mode===5?3:5;S.running=false;S.startMs=0;S.section=1;S.lastBeepSec=-1;
   if(S.ticker)clearInterval(S.ticker);
   document.getElementById('cdPanel').classList.remove('running');
   document.getElementById('modePill').textContent=S.mode+' MIN';
