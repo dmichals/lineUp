@@ -161,6 +161,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .wind-panel.collapsed .wp-grid { display: none; }
 .wind-panel.collapsed .wp-top { margin-bottom: 0; }
 .wp-toggle { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--wind); background: none; border: none; cursor: pointer; font-weight: 600; padding: 4px 2px; }
+.use-count { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--muted); font-weight: 600; align-self: center; }
 </style>
 </head>
 <body>
@@ -269,6 +270,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
   </div>
 
   <div class="footer-row">
+    <span class="use-count" id="useCount" title="Start sequences synced on this device"></span>
     <a href="https://docs.google.com/forms/d/e/1FAIpQLSdsh_djW-6VSF1FInK6m-Xj6KnpwWy-ht-1wr9fCnYJRjirNw/viewform?usp=header" target="_blank" rel="noopener" style="font-family:'Share Tech Mono',monospace;font-size:10px;color:#1a5fa8;background:#e0eaf8;border:1.5px solid #a0c0e8;padding:5px 10px;border-radius:20px;text-decoration:none;font-weight:600;white-space:nowrap;">Feedback</a>
     <a href="https://www.paypal.me/dmichals/14.99" target="_blank" rel="noopener" style="font-family:'Share Tech Mono',monospace;font-size:10px;color:#7a5800;background:#fff8e8;border:1.5px solid #e8c840;padding:5px 10px;border-radius:20px;text-decoration:none;font-weight:600;white-space:nowrap;">Support $14.99</a>
   </div>
@@ -638,9 +640,23 @@ function doClearWind(){
   toast('Wind cleared — using COG fallback');tick();
 }
 
+// ── Use counter ───────────────────────────────────────────
+// Counts start sequences synced on this device (honor-system era:
+// informational only, never gates anything).
+const USE_COUNT_KEY='lineup_use_count';
+function useCount(){return parseInt(localStorage.getItem(USE_COUNT_KEY)||'0')||0;}
+function renderUseCount(){
+  const n=useCount();
+  document.getElementById('useCount').textContent=n>0?('Starts: '+n):'';
+}
+function countUse(){
+  try{localStorage.setItem(USE_COUNT_KEY,useCount()+1);}catch(e){}
+  renderUseCount();
+}
+
 // ── Timer / marks ─────────────────────────────────────────
 function doSync(){
-  audio();S.startMs=Date.now();S.running=true;S.lastBeepSec=-1;saveState();
+  audio();countUse();S.startMs=Date.now();S.running=true;S.lastBeepSec=-1;saveState();
   document.getElementById('cdPanel').classList.add('running');
   beep('short');toast('Synced — '+S.mode+':00');
   if(S.ticker)clearInterval(S.ticker);
@@ -692,7 +708,7 @@ function doClearLine(){
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),3500);}
 async function keepAwake(){try{if('wakeLock' in navigator)await navigator.wakeLock.request('screen');}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake();});
-keepAwake();restoreState();startGPS();tick();
+keepAwake();restoreState();renderUseCount();startGPS();tick();
 </script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
