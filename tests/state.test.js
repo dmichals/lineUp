@@ -6,21 +6,10 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'app.html'), 'utf8');
 const start = html.indexOf('// === STATE START ===');
 const end = html.indexOf('// === STATE END ===');
 assert.ok(start >= 0 && end > start, 'state markers present');
-const { trialRemaining, shouldCountUse, stateIsFresh, restoredRunning } =
+const { stateIsFresh, restoredRunning } =
   new Function(html.slice(start, end) +
-    '\nreturn { trialRemaining, shouldCountUse, stateIsFresh, restoredRunning };')();
+    '\nreturn { stateIsFresh, restoredRunning };')();
 
-test('trial remaining never goes negative', () => {
-  assert.strictEqual(trialRemaining(0, 10), 10);
-  assert.strictEqual(trialRemaining(9, 10), 1);
-  assert.strictEqual(trialRemaining(15, 10), 0);
-});
-test('a use counts only for non-Pro sequences using Pro features', () => {
-  assert.strictEqual(shouldCountUse(false, true, false), true);  // line set
-  assert.strictEqual(shouldCountUse(false, false, true), true);  // wind set
-  assert.strictEqual(shouldCountUse(false, false, false), false); // free timer only
-  assert.strictEqual(shouldCountUse(true, true, true), false);    // Pro user
-});
 test('saved state expires after 12 hours', () => {
   const now = 1_000_000_000_000;
   assert.strictEqual(stateIsFresh(now - 60_000, now), true);

@@ -19,8 +19,8 @@ direction, and which end is favored.
 - Accuracy-weighted averaged PIN/RC marks with a poor-fix warning
 - Race state (marks, wind, mode, running timer) survives a refresh
 - Installable offline PWA: after one online visit it reloads with no signal
-- Free trial: 10 start sequences using Pro features, then a one-time
-  $14.99 unlock (countdown timer and beeps stay free)
+- Free, honor system: every feature unlocked; a $14.99 contribution
+  via PayPal is appreciated but never required
 
 ## Running locally
 
@@ -36,7 +36,7 @@ On iOS, use Safari — Chrome on iOS does not expose the Geolocation API.
 
 ## Tests
 
-Pure geometry, trial/state, and GPS-averaging logic lives in marked sections
+Pure geometry, race-state, and GPS-averaging logic lives in marked sections
 of `app.html` and is covered by dependency-free Node tests:
 
 ```sh
@@ -52,7 +52,6 @@ node --test
 | `instructions.html` | User instructions and FAQ |
 | `manifest.webmanifest`, `icon.svg`, `sw.js` | Offline PWA support |
 | `tests/` | `node:test` suites |
-| `admin.html` | Owner-only unlock-code generator (see issue #2) |
 
 ## License
 
