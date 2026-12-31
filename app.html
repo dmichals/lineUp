@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -182,6 +182,8 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .unlock-back { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--muted); cursor: pointer; text-decoration: underline; background: none; border: none; padding: 0; display: block; margin: 0 auto; }
 .unlock-err { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--coral); margin-bottom: 8px; display: none; font-weight: 600; }
 .unlock-ok  { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--go); margin-bottom: 8px; display: none; font-weight: 600; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mode-pill { font: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -194,8 +196,8 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
         <div class="gps-dot" id="gpsDot"></div>
         <span id="gpsLabel">NO GPS</span>
       </div>
-      <div class="mode-pill" id="modePill" onclick="doMode()">5 MIN</div>
-      <a href="https://docs.google.com/forms/d/e/1FAIpQLSdsh_djW-6VSF1FInK6m-Xj6KnpwWy-ht-1wr9fCnYJRjirNw/viewform?usp=header" target="_blank" style="font-family:'Share Tech Mono',monospace;font-size:10px;color:#1a5fa8;background:#e0eaf8;border:1.5px solid #a0c0e8;padding:5px 10px;border-radius:20px;text-decoration:none;font-weight:600;white-space:nowrap;">Feedback</a>
+      <button type="button" class="mode-pill" id="modePill" onclick="doMode()" aria-label="Toggle 5 or 3 minute sequence">5 MIN</button>
+      <a href="https://docs.google.com/forms/d/e/1FAIpQLSdsh_djW-6VSF1FInK6m-Xj6KnpwWy-ht-1wr9fCnYJRjirNw/viewform?usp=header" target="_blank" rel="noopener" style="font-family:'Share Tech Mono',monospace;font-size:10px;color:#1a5fa8;background:#e0eaf8;border:1.5px solid #a0c0e8;padding:5px 10px;border-radius:20px;text-decoration:none;font-weight:600;white-space:nowrap;">Feedback</a>
     </div>
   </div>
 
@@ -219,7 +221,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
       <div class="pro-feat">Near-line panel</div>
     </div>
     <div class="pro-price">One-time $14.99</div>
-    <a href="https://www.paypal.me/dmichals/14.99" target="_blank" class="pro-btn" style="display:block;text-decoration:none;text-align:center;" onclick="showUnlockPanel()">Buy via PayPal →</a>
+    <a href="https://www.paypal.me/dmichals/14.99" target="_blank" rel="noopener" class="pro-btn" style="display:block;text-decoration:none;text-align:center;" onclick="showUnlockPanel()">Buy via PayPal →</a>
     <button class="pro-already" onclick="showUnlockPanel()">Already paid? Enter unlock code</button>
     <button class="pro-already" onclick="hideProOverlay()">Continue with free timer →</button>
 
@@ -229,8 +231,8 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
       <p class="unlock-desc">Enter the email you used to pay and the unlock code from your receipt email.</p>
       <div class="unlock-err" id="unlockErr">Invalid code — check your email and try again</div>
       <div class="unlock-ok"  id="unlockOk">Unlocked! Welcome to LineUp Pro.</div>
-      <input class="unlock-input" id="unlockEmail" type="email" placeholder="Your email address">
-      <input class="unlock-input" id="unlockCode"  type="text"  placeholder="Unlock code (e.g. LU-A3F2-9B1C)" style="text-transform:uppercase;letter-spacing:2px">
+      <input class="unlock-input" id="unlockEmail" type="email" placeholder="Your email address" aria-label="Email address" autocomplete="email">
+      <input class="unlock-input" id="unlockCode"  type="text"  placeholder="Unlock code (e.g. LU-A3F2-9B1C)" style="text-transform:uppercase;letter-spacing:2px" aria-label="Unlock code" autocomplete="off">
       <button class="unlock-btn" onclick="doUnlock()">Unlock Now</button>
       <button class="unlock-back" onclick="hideUnlockPanel()">← Back</button>
     </div>
@@ -242,7 +244,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
       <div class="cd-label" id="cdLabel">Ready</div>
       <div class="cd-status" id="cdStatus">Tap sync at the gun</div>
     </div>
-    <div class="cd-time" id="cdTime">5:00</div>
+    <div class="cd-time" id="cdTime" role="timer" aria-label="Time to start">5:00</div>
     <div class="cd-bottom">
       <div class="signal-dots">
         <div class="sdot" id="sd0"></div><div class="sdot" id="sd1"></div>
@@ -278,7 +280,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
       </div>
       <div class="wp-right">
         <div class="wind-manual-row">
-          <input class="wind-input" id="windIn" type="number" min="0" max="359" placeholder="000°"
+          <input class="wind-input" id="windIn" type="number" min="0" max="359" placeholder="000°" aria-label="True wind direction in degrees"
                  onkeydown="if(event.key==='Enter')doManualWind()">
           <button class="btn-wind-sm" onclick="doManualWind()">Set</button>
         </div>
@@ -327,7 +329,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
   </div>
 
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 // ── LICENSE SYSTEM ────────────────────────────────────────
