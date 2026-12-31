@@ -1,7 +1,7 @@
 // LineUp service worker: offline app shell with safe updates.
 // HTML is network-first (fresh when online, cached when offline);
 // other same-origin assets are cache-first. Bump VERSION to force refresh.
-const VERSION = 'lineup-v1';
+const VERSION = 'lineup-v2';
 const SHELL = ['./', 'index.html', 'app.html', 'instructions.html',
                'manifest.webmanifest', 'icon.svg'];
 
